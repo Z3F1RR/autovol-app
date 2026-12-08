@@ -658,8 +658,11 @@ def check_net(cfg):
 
 # ------------------------------------------------------------------ automation
 
-auto = {"better": 0, "switch": 0, "main_at": load_json(os.path.join(DATA, "main_at.json"), {})}
-heal_st = [{"bad": 0, "step": 0, "at": 0}, {"bad": 0, "step": 0, "at": 0}]
+auto = {"better": 0, "switch": 0, "main_at": load_json(os.path.join(DATA, "main_at.json"), {}),
+        "nonet": 0, "trial": None, "no_trial": 0, "avoid": None}
+iface_of = {}
+RANK = {"FULL": 3, "WHITELIST": 2, "SLOW": 1, "NONE": 0}
+heal_st = [{"bad": 0, "step": 0, "at": 0, "silent": 0, "cycled": 0} for _ in range(2)]
 
 
 def score(i, now):
@@ -683,6 +686,9 @@ def make_main(iface):
 
 def auto_main(cfg):
     now = time.time()
+    for c in S.channels:
+        if c["modem"] in (0, 1):
+            iface_of[c["modem"]] = c["iface"]
     main = next((c for c in S.channels if c["main"] and c["modem"] in (0, 1)), None)
     if not main:
         return
@@ -698,7 +704,35 @@ def auto_main(cfg):
         return
     other = next((c for c in S.channels if c["modem"] == oi), None)
     mo = S.modems[oi] or {}
+    names = [m["name"] for m in cfg["modems"]]
+    rk = RANK.get(S.net, -1)
+    # trial switch for lack of internet: judged after 3 minutes, back if not better
+    if auto["trial"]:
+        frm, before, at = auto["trial"]
+        if mi == frm:
+            auto["trial"] = None
+        else:
+            if now - at < 180:
+                return
+            auto["trial"] = None
+            back = next((c for c in S.channels if c["modem"] == frm), None)
+            if rk <= before and back and back["connected"]:
+                make_main(back["iface"])
+                auto.update(switch=now, no_trial=now + 900, avoid=None)
+                S.event("Основной канал: %s (на другом модеме интернет не лучше)" % names[frm])
+            return
+    auto["nonet"] = (auto["nonet"] or now) if 0 <= rk <= 2 else 0
+    if (auto["nonet"] and now - auto["nonet"] >= 120 and now >= auto["no_trial"] and now - auto["switch"] >= 300
+            and other and other["connected"] and mo.get("ok") and mo.get("connected")):
+        make_main(other["iface"])
+        auto.update(switch=now, trial=(mi, rk, now), avoid=(mi, now), nonet=0, better=0)
+        S.event("Основной канал: %s (на %s %s)" % (names[oi], names[mi],
+                {"NONE": "нет интернета", "WHITELIST": "только белые списки"}.get(S.net, "плохая связь")))
+        return
     if not other or not other["connected"] or not mo.get("ok") or not mo.get("connected"):
+        auto["better"] = 0
+        return
+    if auto["avoid"] and auto["avoid"][0] == oi and now - auto["avoid"][1] < 1800:
         auto["better"] = 0
         return
     sm, so = score(mi, now), score(oi, now)
@@ -733,9 +767,19 @@ def heal(cfg):
         return
     now = time.time()
     for i, m in enumerate(S.modems[:2]):
-        if not m or not m.get("ok"):
-            continue
         h = heal_st[i]
+        if m and not m.get("ok"):
+            # hung USB link: cut the modem's USB power for 3 s after 2 minutes of silence, at most every 10 min
+            h["silent"] = h["silent"] or now
+            if now - h["silent"] >= 120 and now - h["cycled"] >= 600 and i in iface_of:
+                h["cycled"] = now
+                err = rci_cli("interface %s usb power-cycle 3000" % iface_of[i])
+                if not err:
+                    S.event("%s не отвечал — перезапустил по питанию" % cfg["modems"][i]["name"])
+            continue
+        h["silent"] = 0
+        if not m:
+            continue
         if m.get("connected"):
             h.update(bad=0, step=0)
             continue

@@ -745,8 +745,8 @@ private fun SettingsSheet(running: Boolean, close: () -> Unit) {
         FlagRow("Мобильный интернет", "Проверять, когда Wi-Fi нет", "mobile", Monitor.mobile(ctx), running)
         FlagRow("Имя Wi-Fi через root", "KernelSU спросит разрешение один раз", "root_ssid", Monitor.rootSsid(ctx), running)
         FlagRow("Трафик каждого устройства", "Регистрировать новые устройства в роутере: иначе он не считает их трафик", "auto_reg", Ops.autoRegister(ctx), running)
-        FlagRow("Автовыбор канала", "Основным становится модем с лучшим сигналом, при равном — где больше осталось трафика", "auto_main", Ops.autoMain(ctx), running)
-        FlagRow("Автолечение модемов", "Нет сети 1,5 мин — переподключить, 5 мин — перезагрузить", "heal", Ops.heal(ctx), running)
+        FlagRow("Автовыбор канала", "Нет интернета 2 мин — пробует другой модем; иначе лучший сигнал, при равном — где больше трафика", "auto_main", Ops.autoMain(ctx), running)
+        FlagRow("Автолечение модемов", "Нет сети — переподключить, потом перезагрузить; не отвечает — перезапуск по питанию", "heal", Ops.heal(ctx), running)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 FlagRow("Журнал сигнала", "Раз в минуту: время, координаты, соты, сигнал", "route_log", routeOn, running) { on ->

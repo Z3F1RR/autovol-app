@@ -523,6 +523,15 @@ class MonitorService : Service() {
 
     private var betterSince = 0L
     private var lastSwitch = 0L
+    /** Main channel without (full) internet since. */
+    private var noNetSince = 0L
+    /** Trial switch because of no internet: from which modem, how good it was, when. */
+    private var trial: Triple<Int, Int, Long>? = null
+    private var noTrialUntil = 0L
+    /** After switching away from a modem for lack of internet, don't go back to it for signal or packages. */
+    private var avoid: Pair<Int, Long>? = null
+
+    private fun rank(n: Net?) = when (n) { Net.FULL -> 3; Net.WHITELIST -> 2; Net.SLOW -> 1; Net.NONE -> 0; else -> -1 }
 
     /** Signal score over the last 3 minutes: SINR decides the speed, RSRP adds a little. */
     private fun score(i: Int, now: Long): Double? {
@@ -544,14 +553,57 @@ class MonitorService : Service() {
     private fun autoMain(k: Keenetic, r: RouterState) {
         val now = System.currentTimeMillis()
         val p = getSharedPreferences("pdm", MODE_PRIVATE)
+        // remember which router interface belongs to which modem: needed to power-cycle a hung modem,
+        // whose interface has no address then and can't be matched by subnet
+        r.channels.filter { it.modem in 0..1 }.forEach { p.edit().putString("iface${it.modem}", it.iface).apply() }
         val main = r.channels.firstOrNull { it.main && it.modem in 0..1 } ?: return
         val mi = main.modem
         p.edit().putLong("main_at$mi", now).apply()
-        if (!Ops.autoMain(this)) { betterSince = 0; return }
+        if (!Ops.autoMain(this)) { betterSince = 0; noNetSince = 0; trial = null; return }
         val oi = 1 - mi
         val other = r.channels.firstOrNull { it.modem == oi } ?: return
         val mo = modems.getOrNull(oi) ?: return
+        val names = Monitor.config(this)
+        val rk = if (current?.where == Where.TRAIN) rank(confirmed) else -1
+
+        // a trial switch is judged after 3 minutes: no better there — go back and don't retry for 15 min
+        trial?.let { (from, before, at) ->
+            if (mi == from) { trial = null; return@let }
+            if (now - at < 3 * 60_000) return
+            trial = null
+            val back = r.channels.firstOrNull { it.modem == from }
+            if (rk <= before && back != null && back.connected) {
+                k.makeMain(back.iface, r.channels)
+                lastSwitch = now
+                noTrialUntil = now + 15 * 60_000
+                avoid = null
+                alert(ID_ALERT + 40, "Основной канал: ${names.getOrNull(from)?.name ?: "модем"}", "На другом модеме интернет не лучше")
+            }
+            return
+        }
+
+        // no (full) internet on the main channel for 2 minutes: try the other modem
+        if (rk in 0..2) { if (noNetSince == 0L) noNetSince = now } else noNetSince = 0
+        if (noNetSince > 0 && now - noNetSince >= 2 * 60_000 && now >= noTrialUntil && now - lastSwitch >= 5 * 60_000 &&
+            mo.ok && mo.connected && other.connected
+        ) {
+            k.makeMain(other.iface, r.channels)
+            lastSwitch = now
+            trial = Triple(mi, rk, now)
+            avoid = mi to now
+            noNetSince = 0
+            betterSince = 0
+            val why = when (confirmed) {
+                Net.NONE -> "на ${names.getOrNull(mi)?.name ?: "основном"} нет интернета"
+                Net.WHITELIST -> "на ${names.getOrNull(mi)?.name ?: "основном"} только белые списки"
+                else -> "на ${names.getOrNull(mi)?.name ?: "основном"} плохая связь"
+            }
+            alert(ID_ALERT + 40, "Основной канал: ${names.getOrNull(oi)?.name ?: "другой модем"}", why)
+            return
+        }
+
         if (!mo.ok || !mo.connected || !other.connected) { betterSince = 0; return }
+        avoid?.let { (m, t) -> if (m == oi && now - t < 30 * 60_000) { betterSince = 0; return } }
         val sMain = score(mi, now) ?: -100.0
         val sOther = score(oi, now) ?: return
         val q = Ops.quotas.value
@@ -585,11 +637,33 @@ class MonitorService : Service() {
      * A modem that answers but has no mobile connection: after 1.5 min — reconnect, after 5 min — reboot.
      * After a reboot the next one is allowed in 30 min, so a dead SIM doesn't reboot in circles.
      */
+    private val silentSince = LongArray(2)
+    private val cycledAt = LongArray(2)
+
+    /**
+     * A modem that stopped answering at all (the router shows "modem not connected", its web page
+     * doesn't open) usually hangs in its USB link: the router cuts its USB power for 3 s after 2 min,
+     * at most once per 10 min.
+     */
+    private fun powerCycle(i: Int, m: ModemState, now: Long, name: String) {
+        if (m.ok) { silentSince[i] = 0; return }
+        if (silentSince[i] == 0L) silentSince[i] = now
+        if (now - silentSince[i] < 2 * 60_000 || now - cycledAt[i] < 10 * 60_000) return
+        val iface = getSharedPreferences("pdm", MODE_PRIVATE).getString("iface$i", null) ?: return
+        val k = Ops.keenetic(this) ?: return
+        cycledAt[i] = now
+        actions.execute {
+            val ok = try { k.cli("interface $iface usb power-cycle 3000"); true } catch (e: Exception) { false }
+            if (ok) alert(ID_ALERT + 10 + i, "$name не отвечал — перезапустил по питанию", null)
+        }
+    }
+
     private fun heal(states: List<ModemState>, now: Long) {
         if (!Ops.heal(this)) return
         val cfg = Monitor.config(this)
         for (i in 0 until minOf(2, states.size)) {
             val m = states[i]
+            powerCycle(i, m, now, cfg.getOrNull(i)?.name ?: "Модем")
             if (!m.ok) continue
             if (m.connected) { badSince[i] = 0; healStep[i] = 0; continue }
             if (badSince[i] == 0L) badSince[i] = now
