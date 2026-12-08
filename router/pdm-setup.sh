@@ -44,28 +44,39 @@ ok "curl, ssh, sshpass есть"
 say "1. Файлы установки"
 fetch() {  # name
   # always the latest; the copy from last time only if GitHub is unreachable right now
-  curl -fsSL --retry 2 -o "$DL/$1.part" "$REL/$1" && mv "$DL/$1.part" "$DL/$1"
+  curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -m 120 -o "$DL/$1.part" "$REL/$1" && mv "$DL/$1.part" "$DL/$1"
   [ -s "$DL/$1" ]
 }
-fetch pdm-agent-install.sh || die "не скачался установщик агента с GitHub. Нужен обычный интернет (не белые списки) — один раз."
-fetch pdm-usb.sh || die "не скачался скрипт флешки с GitHub."
-ok "установщик агента и скрипт флешки скачаны"
+fetch pdm-agent-install.sh || die "не скачался установщик агента с GitHub. Нужен обычный интернет (не белые списки)."
+ok "установщик агента скачан"
 
-# ---------------------------------------------------------------- 2. the app
+# ---------------------------------------------------------------- 2. the app: only when there is a newer build
 say "2. Приложение ПДМ-статус"
-if { pm list packages 2>/dev/null; su -c "pm list packages" 2>/dev/null; } | grep -q "package:$PKG\$"; then
-  a=$(ask "  Приложение уже стоит. Обновить до последней сборки? [д/Н] ")
+have=$( { su -c "dumpsys package $PKG" 2>/dev/null || dumpsys package $PKG 2>/dev/null; } | grep -o 'versionCode=[0-9]*' | head -n1 | cut -d= -f2)
+latest=$(curl -fsS -m 20 --retry 3 https://api.github.com/repos/Z3F1RR/autovol-app/releases/tags/pdm-app 2>/dev/null \
+  | grep -o '"name": *"ПДМ-статус (сборка [0-9]*)"' | grep -o '[0-9]*' | head -n1)
+if [ -n "$have" ] && [ -n "$latest" ] && [ "$have" -ge "$latest" ]; then
+  ok "приложение свежее (сборка $have)"
+elif [ -z "$latest" ] && [ -n "$have" ]; then
+  ok "приложение стоит (сборка $have), проверить обновление не удалось"
 else
-  a=$(ask "  Установить приложение? [Д/н] "); [ -z "$a" ] && a=д
-fi
-if yes "$a"; then
-  rm -f "$DL/PDM-status.apk"
-  fetch PDM-status.apk || die "не скачалось приложение."
-  termux-open "$DL/PDM-status.apk" || die "не открылся установщик APK: открой $DL/PDM-status.apk вручную."
-  echo "  Подтверди установку в окне Android (разреши установку из Termux, если спросит)."
+  APK="$DL/PDM-status-${latest:-new}.apk"
+  if [ ! -s "$APK" ]; then
+    echo "  Качаю сборку ${latest:-новую}${have:+ (сейчас $have)}. Обрывы не страшны: докачка продолжится с места обрыва."
+    # resume on a bad connection: -C - continues the .part file, retries on any error
+    n=0
+    until curl -fL -C - --retry 10 --retry-delay 3 --retry-all-errors -m 900 -o "$APK.part" "$REL/PDM-status.apk"; do
+      n=$((n + 1)); [ $n -ge 5 ] && die "не скачалось приложение. Запусти скрипт ещё раз — докачка продолжится."
+      sleep 5
+    done
+    mv "$APK.part" "$APK"
+    ls "$DL"/PDM-status-*.apk 2>/dev/null | grep -v "$APK" | xargs rm -f 2>/dev/null
+  fi
+  termux-open "$APK" || die "не открылся установщик APK: открой $APK вручную."
+  echo "  Подтверди установку в окне Android."
   ask "  Нажми Enter, когда приложение установится… " >/dev/null
+  ok "приложение обновлено"
 fi
-ok "приложение на месте"
 
 # ---------------------------------------------------------------- 3. router login
 say "3. Вход в роутер"
@@ -131,6 +142,7 @@ else
   echo "  Роутер не видит флешку с меткой PDM."
   if su -c "sm list-volumes all" 2>/dev/null | grep -q '^public:'; then
     echo "  В телефоне есть USB-накопитель — готовлю его (формат ext4, всё на нём сотрётся)."
+    fetch pdm-usb.sh || die "не скачался скрипт флешки с GitHub."
     bash "$DL/pdm-usb.sh" || die "флешка не подготовлена."
   else
     echo "  Вставь флешку в телефон через OTG и запусти скрипт снова — он её отформатирует."

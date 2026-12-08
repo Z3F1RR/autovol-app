@@ -38,6 +38,18 @@ android {
         debug {
             if (hasSigningKey) signingConfig = signingConfigs.getByName("release")
         }
+        // The published build: R8 strips unused Compose/Material code, ~30 MB debug APK → a few MB.
+        // Same key as the debug builds, so it installs over them.
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.getByName(if (hasSigningKey) "release" else "debug")
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
     }
 
     compileOptions {

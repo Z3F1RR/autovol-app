@@ -39,7 +39,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         shell: bash
-        run: ./gradlew --stacktrace assembleDebug 2>&1 | tee build.log
+        run: ./gradlew --stacktrace assembleRelease 2>&1 | tee build.log
 
       # Compiler errors as annotations: readable through the public API without logging in.
       - name: Report compile errors
@@ -51,13 +51,13 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: pdm-status-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
 
       # Download link for the phone. Not a pre-release (AutoVol releases delete those) and never
       # marked "latest", so AutoVol's in-app updater keeps seeing its own release.
       - name: Publish download
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk PDM-status.apk
+          cp app/build/outputs/apk/release/app-release.apk PDM-status.apk
           gh release delete pdm-app --yes --cleanup-tag || true
           gh release create pdm-app PDM-status.apk router/pdm-agent-install.sh router/pdm-usb.sh router/pdm-setup.sh --latest=false --target "$GITHUB_SHA" \
             --title "ПДМ-статус (сборка ${{ github.run_number }})" \

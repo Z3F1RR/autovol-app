@@ -1041,88 +1041,77 @@ cat > "$DIR/page.html" <<'PGEOF'
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a0b0d">
 <title>Интернет в вагоне</title>
+<script>
+// Phones in "desktop site" mode lay the page out 980px wide and shrink it: scale the type back up.
+(function(){var w=innerWidth,s=screen.width;if(s&&w>s*1.4)document.documentElement.style.fontSize=(16*w/s)+"px"})();
+</script>
 <style>
 :root{--bg:#0a0b0d;--card:#141619;--line:#262a30;--t1:#f3f4f6;--t2:#9ca3af;--t3:#6b7280;
---ok:#34d399;--warn:#fbbf24;--bad:#f87171;--blue:#60a5fa;--violet:#a78bfa}
+--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--blue:#60a5fa}
 @media (prefers-color-scheme:light){:root{--bg:#f4f5f7;--card:#fff;--line:#e5e7eb;--t1:#111827;--t2:#4b5563;--t3:#9ca3af;
---ok:#059669;--warn:#d97706;--bad:#dc2626;--blue:#2563eb;--violet:#7c3aed}}
+--ok:#059669;--warn:#d97706;--bad:#dc2626;--blue:#2563eb}}
+html{font-size:clamp(16px,0.9vw + 12px,22px)}
 *{box-sizing:border-box;margin:0}
-body{background:var(--bg);color:var(--t1);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
--webkit-font-smoothing:antialiased;padding:max(20px,env(safe-area-inset-top)) 16px 32px}
-main{max-width:480px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
-.cap{color:var(--t2);font-size:14px}
-.card{background:var(--card);border-radius:22px;padding:20px}
+body{background:var(--bg);color:var(--t1);font:1rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+-webkit-font-smoothing:antialiased;min-height:100vh;padding:max(1.25rem,env(safe-area-inset-top)) 1rem 2rem}
+main{max-width:56rem;margin:0 auto;display:grid;gap:.75rem}
+.card{background:var(--card);border-radius:1.4rem;padding:1.25rem}
 .hero{position:relative;overflow:hidden}
-.hero::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 80% at 0 0,var(--tone) 0,transparent 60%);opacity:.14}
+.hero::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 0 0,var(--tone),transparent 60%);opacity:.15}
 .hero>*{position:relative}
-.dot{width:10px;height:10px;border-radius:50%;background:var(--tone);display:inline-block;margin-right:8px;
-box-shadow:0 0 0 0 var(--tone);animation:p 2s infinite}
-@keyframes p{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--tone) 50%,transparent)}100%{box-shadow:0 0 0 10px transparent}}
-.st{font-size:32px;font-weight:650;letter-spacing:-.02em;color:var(--tone);margin:10px 0 6px}
-.txt{color:var(--t2);font-size:15px}
-.row{display:flex;align-items:center;gap:10px}
+.st{display:flex;align-items:center;gap:.6rem;font-size:2rem;font-weight:650;letter-spacing:-.02em;color:var(--tone)}
+.dot{width:.65rem;height:.65rem;border-radius:50%;background:var(--tone);flex:none}
+.txt{color:var(--t2);margin-top:.4rem}
+.old{color:var(--warn);font-size:.85rem;margin-top:.5rem}
+.grid{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))}
+.row{display:flex;align-items:center;gap:.6rem}
 .sp{flex:1}
-.name{font-size:18px;font-weight:600}
-.badge{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
-.badge.off{background:var(--line);color:var(--t2)}
-.bars{display:flex;gap:3px;align-items:flex-end;height:20px}
-.bars i{width:5px;border-radius:2px;background:var(--line)}
-.nums{display:flex;gap:18px;margin-top:14px}
-.n b{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums;display:block;letter-spacing:-.01em}
-.n span{font-size:12px;color:var(--t3)}
-svg{display:block;width:100%;height:56px;margin-top:12px}
-.lg{display:flex;gap:14px;margin-top:6px;font-size:12px;color:var(--t3)}
-.lg i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
-.foot{text-align:center;color:var(--t3);font-size:13px;margin-top:6px}
+.name{font-size:1.15rem;font-weight:600}
+.chip{font-size:.75rem;font-weight:600;padding:.15rem .55rem;border-radius:99px;color:var(--ok);
+background:color-mix(in srgb,var(--ok) 15%,transparent)}
+.bars{display:flex;gap:.2rem;align-items:flex-end;height:1.25rem}
+.bars i{width:.32rem;border-radius:.15rem;background:var(--line)}
+.speed{margin-top:.9rem;font-size:2.2rem;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.speed small{font-size:.9rem;font-weight:500;color:var(--t3);margin-left:.3rem}
+.off{margin-top:.9rem;color:var(--bad)}
+svg{display:block;width:100%;height:3.5rem;margin-top:.75rem}
 </style>
 </head>
 <body>
 <main>
-  <div class="cap">Интернет в вагоне</div>
   <div class="card hero" id="hero" style="--tone:var(--t3)">
-    <div class="row"><span class="dot"></span><span class="cap" id="ago">проверяю…</span></div>
-    <div class="st" id="st">Проверяю…</div>
+    <div class="st"><span class="dot"></span><span id="st">Проверяю…</span></div>
     <div class="txt" id="tx"></div>
+    <div class="old" id="old" hidden></div>
   </div>
-  <div id="modems"></div>
-  <div class="foot" id="foot"></div>
+  <div class="grid" id="modems"></div>
 </main>
 <script>
-const S={FULL:["--ok","Работает","Всё открывается. Если какой-то сайт не грузится, выключите и включите Wi-Fi."],
-WHITELIST:["--warn","Только российские сайты","Оператор сейчас ограничил доступ: работают Яндекс, ВКонтакте, Госуслуги, банки и другие разрешённые сервисы."],
-SLOW:["--warn","Связь слабая","Поезд идёт по участку с плохим покрытием. Страницы открываются медленно, видео может прерываться."],
-NONE:["--bad","Временно нет","На этом участке нет мобильной связи. Интернет вернётся сам, как только появится сеть."]};
-const Q=["нет сигнала","слабый","средний","хороший","отличный"];
+const S={FULL:["--ok","Работает",""],
+WHITELIST:["--warn","Только российские сайты","Работают Яндекс, ВКонтакте, Госуслуги, банки и другие разрешённые сервисы."],
+SLOW:["--warn","Связь слабая","Участок с плохим покрытием: страницы грузятся медленно."],
+NONE:["--bad","Временно нет","Нет мобильной связи на этом участке. Интернет вернётся сам."]};
 const $=id=>document.getElementById(id);
 const f1=v=>v==null?"—":(v>=10?Math.round(v):v.toFixed(1)).toString().replace(".",",");
-function ago(t){const s=Math.max(0,Math.round(Date.now()/1000-t));return s<60?"только что":s<3600?Math.round(s/60)+" мин назад":Math.round(s/3600)+" ч назад"}
-function since(t){const m=Math.round((Date.now()/1000-t)/60);return m<1?"":m<60?" · уже "+m+" мин":" · уже "+Math.floor(m/60)+" ч "+(m%60)+" мин"}
-function bars(q,tone){let h="";for(let i=1;i<=4;i++)h+=`<i style="height:${4+i*4}px;${i<=q?"background:var("+tone+")":""}"></i>`;return `<div class="bars">${h}</div>`}
-function line(pts,min,max,color,area){
-  if(pts.length<2)return"";const t0=pts[0][0],t1=pts[pts.length-1][0]||t0+1;
-  const xy=pts.map(p=>[(p[0]-t0)/(t1-t0||1)*300,54-Math.max(0,Math.min(1,(p[1]-min)/(max-min)))*50]);
-  const d=xy.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join("");
-  return (area?`<path d="${d}L300 56L0 56Z" fill="var(${color})" opacity=".16"/>`:"")+`<path d="${d}" fill="none" stroke="var(${color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`}
+function bars(q,tone){let h="";for(let i=1;i<=4;i++)h+=`<i style="height:${.35+i*.22}rem;${i<=q?"background:var("+tone+")":""}"></i>`;return `<div class="bars">${h}</div>`}
+function chart(pts){
+  if(pts.length<2)return"";const t0=pts[0][0],t1=pts[pts.length-1][0],top=Math.max(2,...pts.map(p=>p[1]));
+  const d=pts.map((p,i)=>(i?"L":"M")+((p[0]-t0)/(t1-t0||1)*300).toFixed(1)+" "+(54-p[1]/top*50).toFixed(1)).join("");
+  return `<svg viewBox="0 0 300 56" preserveAspectRatio="none"><path d="${d}L300 56L0 56Z" fill="var(--blue)" opacity=".15"/>
+  <path d="${d}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`}
 function modem(m){
   const tone=!m.connected?"--bad":m.q>=3?"--ok":m.q==2?"--warn":"--bad";
-  const sub=m.connected?[m.net,m.band?"B"+m.band:null,Q[m.q]+" сигнал"].filter(Boolean).join(" · "):"нет сети";
-  const top=Math.max(5,...m.spd.map(p=>p[1]));
-  return `<div class="card"><div class="row"><div class="sp"><div class="row"><span class="name">${m.name}</span>
-  <span class="badge ${m.main?"":"off"}">${m.main?"сейчас работает":"резерв"}</span></div>
-  <div class="txt" style="margin-top:2px">${sub}</div></div>${bars(m.connected?m.q:0,tone)}</div>
-  <div class="nums"><div class="n"><b>${f1(m.down)}</b><span>↓ Мбит/с</span></div><div class="n"><b>${f1(m.up)}</b><span>↑ Мбит/с</span></div>
-  <div class="n"><b>${m.sinr??"—"}</b><span>SINR, дБ</span></div></div>
-  <svg viewBox="0 0 300 56" preserveAspectRatio="none">${line(m.spd,0,top,"--blue",true)}${line(m.sig,-5,25,"--violet",false)}</svg>
-  <div class="lg"><span><i style="background:var(--blue)"></i>скорость</span><span><i style="background:var(--violet)"></i>сигнал</span><span class="sp"></span><span>последний час</span></div></div>`}
+  return `<div class="card"><div class="row"><span class="name">${m.name}</span>${m.main?'<span class="chip">основной</span>':""}
+  <span class="sp"></span>${bars(m.connected?m.q:0,tone)}</div>
+  ${m.connected?`<div class="speed">${f1(m.down)}<small>Мбит/с</small></div>${chart(m.spd)}`:'<div class="off">Нет сети</div>'}</div>`}
 async function load(){
   try{
-    const r=await fetch("/api/public",{cache:"no-store"});const j=await r.json();
-    const s=S[j.net]||["--t3","Проверяю…",""];
-    $("hero").style.setProperty("--tone","var("+s[0]+")");$("st").textContent=s[1];
-    $("tx").textContent=s[2];$("ago").textContent="обновлено "+ago(j.updated)+since(j.since);
-    $("modems").innerHTML=j.modems.map(modem).join('<div style="height:12px"></div>');
-    $("foot").textContent=j.clients?"В сети вагона: "+j.clients+" устр.":"";
-  }catch(e){$("ago").textContent="нет связи с роутером"}
+    const j=await(await fetch("/api/public",{cache:"no-store"})).json();
+    const s=S[j.net]||["--t3","Проверяю…",""],age=Date.now()/1000-j.updated;
+    $("hero").style.setProperty("--tone","var("+s[0]+")");$("st").textContent=s[1];$("tx").textContent=s[2];$("tx").hidden=!s[2];
+    $("old").hidden=age<120;$("old").textContent="Данные устарели на "+Math.round(age/60)+" мин";
+    $("modems").innerHTML=j.modems.map(modem).join("");
+  }catch(e){$("old").hidden=false;$("old").textContent="Нет связи с роутером"}
 }
 load();setInterval(load,5000);
 </script>
