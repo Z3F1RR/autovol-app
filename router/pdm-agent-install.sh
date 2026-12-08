@@ -967,6 +967,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     global T
+    import signal
+    # started from an ssh session or init script without nohup: closing it must not stop the agent
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
     os.makedirs(DATA, exist_ok=True)
     T = Traffic()
     cfg = config()
@@ -1005,7 +1008,12 @@ start() {
   if [ -f $PID ] && kill -0 "$(cat $PID)" 2>/dev/null; then echo "pdm-agent уже работает"; return 0; fi
   mkdir -p /opt/var/run /opt/var/log
   [ -f $LOG ] && [ "$(wc -c < $LOG)" -gt 1000000 ] && mv -f $LOG $LOG.1
-  nohup /opt/bin/python3 /opt/pdm/pdm_agent.py >> $LOG 2>&1 &
+  # Entware's busybox has no nohup; setsid if present, the agent ignores SIGHUP anyway
+  if command -v setsid >/dev/null 2>&1; then
+    setsid /opt/bin/python3 /opt/pdm/pdm_agent.py >> $LOG 2>&1 < /dev/null &
+  else
+    /opt/bin/python3 /opt/pdm/pdm_agent.py >> $LOG 2>&1 < /dev/null &
+  fi
   echo $! > $PID
 }
 stop() {

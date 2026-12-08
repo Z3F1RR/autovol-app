@@ -937,6 +937,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     global T
+    import signal
+    # started from an ssh session or init script without nohup: closing it must not stop the agent
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
     os.makedirs(DATA, exist_ok=True)
     T = Traffic()
     cfg = config()
