@@ -43,9 +43,8 @@ ok "curl, ssh, sshpass есть"
 # ---------------------------------------------------------------- 1. files from the release (need normal internet once)
 say "1. Файлы установки"
 fetch() {  # name
-  if [ ! -s "$DL/$1" ] || [ "$(find "$DL/$1" -mmin +720 2>/dev/null)" ]; then
-    curl -fsSL --retry 2 -o "$DL/$1.part" "$REL/$1" && mv "$DL/$1.part" "$DL/$1"
-  fi
+  # always the latest; the copy from last time only if GitHub is unreachable right now
+  curl -fsSL --retry 2 -o "$DL/$1.part" "$REL/$1" && mv "$DL/$1.part" "$DL/$1"
   [ -s "$DL/$1" ]
 }
 fetch pdm-agent-install.sh || die "не скачался установщик агента с GitHub. Нужен обычный интернет (не белые списки) — один раз."

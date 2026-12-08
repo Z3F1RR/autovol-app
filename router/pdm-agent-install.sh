@@ -992,12 +992,20 @@ rm -rf "$DIR/__pycache__"
 mv "$DIR/pdm_agent.py.new" "$DIR/pdm_agent.py"
 chmod +x "$DIR/pdm_agent.py"
 
-# ---------- config: token is created once and kept
-if [ ! -f "$DIR/config.json" ]; then
-  TOKEN=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
-  printf '{"port": %s, "token": "%s"}\n' "$PORT" "$TOKEN" > "$DIR/config.json"
-  chmod 600 "$DIR/config.json"
-fi
+# ---------- config: token is created once and kept (python: Entware's busybox may lack od)
+/opt/bin/python3 - "$DIR/config.json" "$PORT" <<'CFGEOF'
+import json, os, secrets, sys
+p, port = sys.argv[1], int(sys.argv[2])
+try:
+    c = json.load(open(p))
+except Exception:
+    c = {}
+c.setdefault("port", port)
+if not c.get("token"):
+    c["token"] = secrets.token_hex(16)
+json.dump(c, open(p, "w"))
+os.chmod(p, 0o600)
+CFGEOF
 
 # ---------- service (own pid file: never touches other python processes)
 cat > "$INIT" <<'INITEOF'
