@@ -30,6 +30,9 @@ chmod +x "$BK/rollback.sh"
 cat > "$DIR/pdm_agent.py.new" <<'PYEOF'
 @@AGENT_PY@@
 PYEOF
+cat > "$DIR/page.html" <<'PGEOF'
+@@PAGE_HTML@@
+PGEOF
 /opt/bin/python3 -m py_compile "$DIR/pdm_agent.py.new"
 rm -rf "$DIR/__pycache__"
 mv "$DIR/pdm_agent.py.new" "$DIR/pdm_agent.py"
@@ -100,11 +103,44 @@ if [ -z "$OK" ]; then
   exit 1
 fi
 
+# ---------- short link for passengers: http://wifi.pdm
+# The router's DNS answers wifi.pdm with an unused address; packets to it on port 80 are redirected to
+# the agent's port. The rule is re-added by a netfilter hook every time the router rebuilds its firewall.
+LINK=""
+[ -x /opt/sbin/iptables ] || /opt/bin/opkg install iptables >/dev/null 2>&1 || true
+if [ -x /opt/sbin/iptables ]; then
+  mkdir -p /opt/etc/ndm/netfilter.d
+  cat > /opt/etc/ndm/netfilter.d/50-pdm.sh <<'HOOKEOF'
+#!/bin/sh
+[ "$type" = "ip6tables" ] && exit 0
+[ "$table" = "nat" ] || exit 0
+RULE="-d 10.255.255.1/32 -p tcp --dport 80 -j REDIRECT --to-ports 8099"
+/opt/sbin/iptables -t nat -C PREROUTING $RULE 2>/dev/null || /opt/sbin/iptables -t nat -I PREROUTING $RULE
+HOOKEOF
+  chmod +x /opt/etc/ndm/netfilter.d/50-pdm.sh
+  type=iptables table=nat sh /opt/etc/ndm/netfilter.d/50-pdm.sh && \
+  /opt/bin/python3 - <<'DNSEOF' && LINK=1
+import json, urllib.request
+def cli(c):
+    r = urllib.request.Request("http://127.0.0.1:79/rci/", data=json.dumps([{"parse": c}]).encode(),
+                               headers={"Content-Type": "application/json"})
+    out = urllib.request.urlopen(r, timeout=10).read().decode()
+    if '"error"' in out:
+        raise SystemExit(out)
+cli("ip host wifi.pdm 10.255.255.1")
+cli("system configuration save")
+DNSEOF
+fi
+
 TOKEN=$(/opt/bin/python3 -c "import json; print(json.load(open('$DIR/config.json')).get('token',''))")
 ls -1dt $DIR/backup-* 2>/dev/null | tail -n +6 | xargs rm -rf 2>/dev/null || true
 echo
 echo "pdm-agent работает."
-echo "Страница для пассажиров: http://192.168.1.1:$PORT/"
+if [ -n "$LINK" ]; then
+  echo "Страница для пассажиров: http://wifi.pdm  (или http://192.168.1.1:$PORT/)"
+else
+  echo "Страница для пассажиров: http://192.168.1.1:$PORT/  (короткая ссылка не настроилась: нет iptables)"
+fi
 echo "Ключ для приложения (Настройки → Агент на роутере):"
 echo
 echo "$TOKEN"

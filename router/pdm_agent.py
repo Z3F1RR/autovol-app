@@ -25,7 +25,7 @@ import urllib.request
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1"
+VERSION = "2"
 BASE = os.environ.get("PDM_HOME", "/opt/pdm")
 DATA = os.path.join(BASE, "data")
 CONFIG = os.path.join(BASE, "config.json")
@@ -236,6 +236,7 @@ class State:
     def __init__(self):
         self.modems = [None, None]
         self.hist = [[], []]          # (t, rsrp, sinr), 3 hours
+        self.speed = [[], []]         # (t, down Mbit/s, up Mbit/s) per modem channel, 1 hour
         self.channels = []
         self.clients = []
         self.unknown_limit = None
@@ -550,6 +551,11 @@ def poll_router(cfg):
     prev_router.update(t=now, ch={c["iface"]: (c["rx"], c["tx"]) for c in channels},
                        cl={c["mac"]: (c["down"], c["up"]) for c in clients})
     S.channels, S.clients, S.unknown_limit = channels, clients, unknown
+    for c in channels:
+        if c["modem"] in (0, 1) and c["down_mbps"] is not None:
+            h = S.speed[c["modem"]]
+            h.append((now, c["down_mbps"], c["up_mbps"] or 0))
+            S.speed[c["modem"]] = [p for p in h if now - p[0] < 3600]
     T.add_devices(clients)
 
 
@@ -851,22 +857,56 @@ def state_json():
     }
 
 
-PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="30">
-<title>Интернет в вагоне</title><style>
-body{margin:0;font-family:system-ui,sans-serif;background:#0a0b0d;color:#f3f4f6;display:flex;min-height:100vh;align-items:center;justify-content:center}
-.c{max-width:420px;padding:28px}.s{font-size:34px;font-weight:600;margin:8px 0;color:%(color)s}.d{color:#9ca3af;line-height:1.5}
-</style></head><body><div class="c"><div class="d">Интернет в вагоне</div><div class="s">%(title)s</div>
-<div class="d">%(text)s</div></div></body></html>"""
+PAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html")
 
-PAGE_TEXT = {
-    "FULL": ("#34d399", "Работает", "Если что-то не грузится, попробуйте выключить и включить Wi-Fi."),
-    "WHITELIST": ("#fbbf24", "Только российские сайты",
-                  "Оператор сейчас ограничивает доступ: работают Яндекс, ВКонтакте, Госуслуги и другие разрешённые сервисы."),
-    "SLOW": ("#fbbf24", "Связь слабая", "Поезд едет по участку с плохим покрытием. Страницы могут открываться медленно."),
-    "NONE": ("#f87171", "Временно нет", "На этом участке пути нет мобильной связи. Интернет вернётся сам, как только появится сеть."),
-    None: ("#9ca3af", "Проверяю…", ""),
-}
+
+def quality(m):
+    """0..4 bars from RSRP and SINR, same scale as the app."""
+    if not m or not m.get("ok") or not m.get("connected"):
+        return 0
+
+    def lvl(v, steps):
+        return 0 if v is None else sum(1 for s in steps if v >= s)
+    r, q = m.get("rsrp"), m.get("sinr")
+    if r is None and q is None:
+        return 1
+    a, b = lvl(r, (-115, -105, -95, -85)), lvl(q, (-3, 2, 8, 15))
+    return max(1, round((a + b) / 2) if q is not None and r is not None else (a or b))
+
+
+def thin(pts, n=90):
+    """Averages a time series down to at most n points."""
+    if len(pts) <= n:
+        return pts
+    size = len(pts) / n
+    out = []
+    for k in range(n):
+        chunk = pts[int(k * size):int((k + 1) * size)] or pts[-1:]
+        out.append([chunk[-1][0], sum(p[1] for p in chunk) / len(chunk)])
+    return out
+
+
+def public_json():
+    """What the passengers' page shows: no MACs, names of devices or settings."""
+    cfg = config()
+    now = time.time()
+    modems = []
+    for i, m in enumerate(S.modems[:2]):
+        m = m or {}
+        ch = next((c for c in S.channels if c["modem"] == i), None)
+        sig = [[int(t), q] for t, _r, q in S.hist[i] if q is not None and now - t < 3600]
+        spd = [[int(t), d] for t, d, _u in S.speed[i]]
+        down = ch["down_mbps"] if ch and ch["down_mbps"] is not None else m.get("dl_mbps")
+        modems.append({
+            "name": cfg["modems"][i]["name"] if i < len(cfg["modems"]) else "Модем %d" % (i + 1),
+            "net": m.get("net", ""), "band": m.get("band", ""), "connected": bool(m.get("ok") and m.get("connected")),
+            "main": bool(ch and ch["main"]), "q": quality(m), "rsrp": m.get("rsrp"), "sinr": m.get("sinr"),
+            "down": round(down, 2) if down is not None else None,
+            "up": round(ch["up_mbps"], 2) if ch and ch["up_mbps"] is not None else None,
+            "sig": thin(sig), "spd": thin(spd),
+        })
+    return {"net": S.net, "since": int(S.net_since), "updated": int(S.updated or now), "modems": modems,
+            "clients": sum(1 for c in S.clients if c["active"])}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -905,8 +945,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(403, {"error": "token"})
             with lock:
                 return self.send(200, {"log": list(log_lines)})
-        color, title, text = PAGE_TEXT.get(S.net, PAGE_TEXT[None])
-        return self.send(200, PAGE % {"color": color, "title": title, "text": text}, "text/html; charset=utf-8")
+        if p == "/api/public":
+            return self.send(200, public_json())
+        try:
+            with open(PAGE_FILE, "rb") as f:
+                page = f.read()
+        except OSError:
+            page = "<h1>Интернет в вагоне</h1>".encode()
+        return self.send(200, page, "text/html; charset=utf-8")
 
     def do_POST(self):
         if not self.authed():
