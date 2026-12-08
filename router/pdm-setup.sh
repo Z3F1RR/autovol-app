@@ -54,7 +54,7 @@ ok "установщик агента и скрипт флешки скачан�
 
 # ---------------------------------------------------------------- 2. the app
 say "2. Приложение ПДМ-статус"
-if pm list packages 2>/dev/null | grep -q "package:$PKG\$"; then
+if { pm list packages 2>/dev/null; su -c "pm list packages" 2>/dev/null; } | grep -q "package:$PKG\$"; then
   a=$(ask "  Приложение уже стоит. Обновить до последней сборки? [д/Н] ")
 else
   a=$(ask "  Установить приложение? [Д/н] "); [ -z "$a" ] && a=д
@@ -217,12 +217,18 @@ sshr "$ROOTPW" "cat > /opt/pdm-install.sh" < "$DL/pdm-agent-install.sh" || die "
 out=$(sshr "$ROOTPW" "sh /opt/pdm-install.sh" 2>&1)
 printf '%s\n' "$out" | tail -n 3 | sed 's/^/  /'
 printf '%s' "$out" | grep -q "pdm-agent работает" || die "агент не запустился, установщик откатил изменения."
-TOKEN=$(sshr "$ROOTPW" "/opt/bin/python3 -c \"import json;print(json.load(open('/opt/pdm/config.json'))['token'])\"")
-[ -n "$TOKEN" ] || die "не прочитался ключ агента."
+# the key: from the installer's output, or straight from the config file
+TOKEN=$(printf '%s\n' "$out" | grep -A2 'Ключ для приложения' | grep -oE '^[0-9a-f]{32}$' | head -n1)
+if [ -z "$TOKEN" ]; then
+  cfg=$(sshr "$ROOTPW" "cat /opt/pdm/config.json" 2>&1)
+  TOKEN=$(printf '%s' "$cfg" | grep -oE '"token": *"[0-9a-f]+"' | grep -oE '[0-9a-f]{16,}')
+  [ -n "$TOKEN" ] || die "не прочитался ключ агента. Ответ роутера: $cfg"
+fi
+ok "ключ агента получен"
 if [ -n "$SERVER" ]; then
-  sshr "$ROOTPW" "/opt/bin/python3 -c \"import json;p='/opt/pdm/config.json';c=json.load(open(p));c['server']='$SERVER'.rstrip('/');json.dump(c,open(p,'w'))\" && /opt/etc/init.d/S99pdm-agent restart >/dev/null"
-  save
-  ok "сервер проверки задан"
+  res=$(printf 'import json\np="/opt/pdm/config.json"\nc=json.load(open(p))\nc["server"]=%s\njson.dump(c,open(p,"w"))\nprint("ok")\n' "\"${SERVER%/}\"" | sshr "$ROOTPW" "/opt/bin/python3 - && /opt/etc/init.d/S99pdm-agent restart" 2>&1)
+  if printf '%s' "$res" | grep -q '^ok'; then save; ok "сервер проверки задан"
+  else echo "  ! Сервер проверки не записался: $res"; fi
 fi
 sleep 3
 curl -s -m 5 "http://$R:8099/health" | grep -q '"ok"' || die "агент не отвечает на порту 8099."
