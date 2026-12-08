@@ -11,9 +11,9 @@
 </script>
 <style>
 :root{--bg:#0a0b0d;--card:#141619;--line:#262a30;--t1:#f3f4f6;--t2:#9ca3af;--t3:#6b7280;
---ok:#34d399;--warn:#fbbf24;--bad:#f87171;--blue:#60a5fa}
+--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--blue:#60a5fa;--violet:#a78bfa}
 @media (prefers-color-scheme:light){:root{--bg:#f4f5f7;--card:#fff;--line:#e5e7eb;--t1:#111827;--t2:#4b5563;--t3:#9ca3af;
---ok:#059669;--warn:#d97706;--bad:#dc2626;--blue:#2563eb}}
+--ok:#059669;--warn:#d97706;--bad:#dc2626;--blue:#2563eb;--violet:#7c3aed}}
 html{font-size:clamp(16px,0.9vw + 12px,22px)}
 *{box-sizing:border-box;margin:0}
 body{background:var(--bg);color:var(--t1);font:1rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -45,34 +45,35 @@ svg{display:block;width:100%;height:3.5rem;margin-top:.75rem}
 <main>
   <div class="card hero" id="hero" style="--tone:var(--t3)">
     <div class="st"><span class="dot"></span><span id="st">Проверяю…</span></div>
-    <div class="txt" id="tx"></div>
     <div class="old" id="old" hidden></div>
   </div>
   <div class="grid" id="modems"></div>
 </main>
 <script>
-const S={FULL:["--ok","Работает",""],
-WHITELIST:["--warn","Только российские сайты","Работают Яндекс, ВКонтакте, Госуслуги, банки и другие разрешённые сервисы."],
-SLOW:["--warn","Связь слабая","Участок с плохим покрытием: страницы грузятся медленно."],
-NONE:["--bad","Временно нет","Нет мобильной связи на этом участке. Интернет вернётся сам."]};
+const S={FULL:["--ok","Интернет есть"],WHITELIST:["--warn","Белые списки"],SLOW:["--warn","Интернет плохой"],NONE:["--bad","Интернета нет"]};
 const $=id=>document.getElementById(id);
 const f1=v=>v==null?"—":(v>=10?Math.round(v):v.toFixed(1)).toString().replace(".",",");
 function bars(q,tone){let h="";for(let i=1;i<=4;i++)h+=`<i style="height:${.35+i*.22}rem;${i<=q?"background:var("+tone+")":""}"></i>`;return `<div class="bars">${h}</div>`}
-function chart(pts){
-  if(pts.length<2)return"";const t0=pts[0][0],t1=pts[pts.length-1][0],top=Math.max(2,...pts.map(p=>p[1]));
-  const d=pts.map((p,i)=>(i?"L":"M")+((p[0]-t0)/(t1-t0||1)*300).toFixed(1)+" "+(54-p[1]/top*50).toFixed(1)).join("");
-  return `<svg viewBox="0 0 300 56" preserveAspectRatio="none"><path d="${d}L300 56L0 56Z" fill="var(--blue)" opacity=".15"/>
-  <path d="${d}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`}
+// speed: filled area; signal (SINR −5…25 dB): line. Both over the last hour, on one time axis.
+function chart(spd,sig){
+  const all=spd.concat(sig);if(all.length<2)return"";
+  const t0=Math.min(...all.map(p=>p[0])),t1=Math.max(...all.map(p=>p[0]))||t0+1,x=t=>((t-t0)/(t1-t0||1)*300).toFixed(1);
+  const top=Math.max(2,...spd.map(p=>p[1]));
+  const path=(pts,y)=>pts.map((p,i)=>(i?"L":"M")+x(p[0])+" "+y(p[1]).toFixed(1)).join("");
+  let o="";
+  if(spd.length>1){const d=path(spd,v=>54-v/top*50);o+=`<path d="${d}L${x(spd[spd.length-1][0])} 56L${x(spd[0][0])} 56Z" fill="var(--blue)" opacity=".15"/><path d="${d}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`}
+  if(sig.length>1)o+=`<path d="${path(sig,v=>54-Math.max(0,Math.min(1,(v+5)/30))*50)}" fill="none" stroke="var(--violet)" stroke-width="2" stroke-linejoin="round" stroke-dasharray="1 0" vector-effect="non-scaling-stroke"/>`;
+  return `<svg viewBox="0 0 300 56" preserveAspectRatio="none">${o}</svg>`}
 function modem(m){
   const tone=!m.connected?"--bad":m.q>=3?"--ok":m.q==2?"--warn":"--bad";
   return `<div class="card"><div class="row"><span class="name">${m.name}</span>${m.main?'<span class="chip">основной</span>':""}
   <span class="sp"></span>${bars(m.connected?m.q:0,tone)}</div>
-  ${m.connected?`<div class="speed">${f1(m.down)}<small>Мбит/с</small></div>${chart(m.spd)}`:'<div class="off">Нет сети</div>'}</div>`}
+  ${m.connected?`<div class="speed">${f1(m.down)}<small>Мбит/с</small></div>`:'<div class="off">Нет сети</div>'}${chart(m.spd,m.sig)}</div>`}
 async function load(){
   try{
     const j=await(await fetch("/api/public",{cache:"no-store"})).json();
     const s=S[j.net]||["--t3","Проверяю…",""],age=Date.now()/1000-j.updated;
-    $("hero").style.setProperty("--tone","var("+s[0]+")");$("st").textContent=s[1];$("tx").textContent=s[2];$("tx").hidden=!s[2];
+    $("hero").style.setProperty("--tone","var("+s[0]+")");$("st").textContent=s[1];
     $("old").hidden=age<120;$("old").textContent="Данные устарели на "+Math.round(age/60)+" мин";
     $("modems").innerHTML=j.modems.map(modem).join("");
   }catch(e){$("old").hidden=false;$("old").textContent="Нет связи с роутером"}

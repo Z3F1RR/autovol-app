@@ -236,11 +236,18 @@ if [ -z "$TOKEN" ]; then
   [ -n "$TOKEN" ] || die "не прочитался ключ агента. Ответ роутера: $cfg"
 fi
 ok "ключ агента получен"
-if [ -n "$SERVER" ]; then
-  res=$(printf 'import json\np="/opt/pdm/config.json"\nc=json.load(open(p))\nc["server"]=%s\njson.dump(c,open(p,"w"))\nprint("ok")\n' "\"${SERVER%/}\"" | sshr "$ROOTPW" "/opt/bin/python3 - && /opt/etc/init.d/S99pdm-agent restart" 2>&1)
-  if printf '%s' "$res" | grep -q '^ok'; then save; ok "сервер проверки задан"
-  else echo "  ! Сервер проверки не записался: $res"; fi
-fi
+# settings for the agent: router login (KeeneticOS 5 wants it even on localhost), check server,
+# short links (wifi.pdm, and wifi.<your domain> if the server has one)
+jq_s() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+HOST=$(printf '%s' "$SERVER" | sed -E 's#^[a-z]+://##; s#[/:].*##')
+LINKS='"wifi.pdm"'
+case "$HOST" in *[a-z]*.*[a-z]*) LINKS="$LINKS, $(jq_s "wifi.$HOST")";; esac
+PAY="{\"rlogin\": $(jq_s "$RLOGIN"), \"rpass\": $(jq_s "$RPASS"), \"links\": [$LINKS]"
+[ -n "$SERVER" ] && PAY="$PAY, \"server\": $(jq_s "${SERVER%/}")"
+PAY="$PAY}"
+res=$(printf '%s' "$PAY" | sshr "$ROOTPW" '/opt/bin/python3 -c "import json,sys;p=\"/opt/pdm/config.json\";c=json.load(open(p));c.update(json.loads(sys.stdin.read()));json.dump(c,open(p,\"w\"));print(\"ok\")" && /opt/etc/init.d/S99pdm-agent restart' 2>&1)
+if printf '%s' "$res" | grep -q '^ok'; then save; ok "настройки агента записаны"
+else echo "  ! Настройки агента не записались: $res"; fi
 sleep 3
 curl -s -m 5 "http://$R:8099/health" | grep -q '"ok"' || die "агент не отвечает на порту 8099."
 ok "агент работает: http://$R:8099/"
@@ -256,7 +263,7 @@ ok "в приложении нажми «Применить»"
 say "Готово."
 cat <<EOF
   • Агент работает на роутере круглосуточно: статистика, пакеты, автовыбор канала, лечение модемов.
-  • Страница для пассажиров: http://$R:8099/
+  • Страница для пассажиров: http://wifi.pdm${HOST:+ или http://wifi.$HOST} (запасной адрес http://$R:8099/)
   • Пакеты трафика внеси заново в приложении: карточка модема → «Трафик» → «Указать».
   • Повторный запуск этого скрипта обновит агента и приложение, ничего не сломав.
 EOF

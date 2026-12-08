@@ -25,7 +25,7 @@ import urllib.request
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2"
+VERSION = "3"
 BASE = os.environ.get("PDM_HOME", "/opt/pdm")
 DATA = os.path.join(BASE, "data")
 CONFIG = os.path.join(BASE, "config.json")
@@ -119,26 +119,97 @@ def http(url, data=None, headers=None, timeout=5, method=None, limit=None):
 
 # ------------------------------------------------------------------ Keenetic RCI
 
-def rci_get(path, timeout=8):
-    code, body, _ = http(RCI + path, timeout=timeout)
-    if code != 200:
-        raise RuntimeError("RCI %s: HTTP %s" % (path, code))
-    return json.loads(body.decode("utf-8") or "null")
+class Rci:
+    """RCI client. KeeneticOS 5 answers 403 on localhost:79 without a login, so on 401/403 it logs in
+    like the web interface does: sha256(challenge + md5("login:realm:password")), session in a cookie.
+    Tries localhost:79 first, then the web port 80."""
+
+    def __init__(self):
+        self.base = None
+        self.cookie = ""
+        self.lock = threading.Lock()
+
+    def _req(self, base, path, data=None, timeout=15):
+        h = {"Cookie": self.cookie} if self.cookie else {}
+        if data is not None:
+            h["Content-Type"] = "application/json"
+        code, body, hdr = http(base + path, data=data, headers=h, timeout=timeout)
+        for sc in (hdr.get_all("Set-Cookie") or []) if hdr is not None else []:
+            kv = sc.split(";", 1)[0]
+            if "=" in kv:
+                jar = dict(x.split("=", 1) for x in self.cookie.split("; ") if "=" in x)
+                k, v = kv.split("=", 1)
+                jar[k.strip()] = v
+                self.cookie = "; ".join("%s=%s" % i for i in jar.items())
+        return code, body, hdr
+
+    def _auth(self, base):
+        cfg = config()
+        login, pw = cfg.get("rlogin", "admin"), cfg.get("rpass", "")
+        code, _, h = self._req(base, "/auth", timeout=8)
+        if code == 200:
+            return True
+        realm = h.get("X-NDM-Realm") if h is not None else None
+        chal = h.get("X-NDM-Challenge") if h is not None else None
+        if not realm or not chal or not pw:
+            return False
+        md5 = hashlib.md5(("%s:%s:%s" % (login, realm, pw)).encode()).hexdigest()
+        hsh = hashlib.sha256((chal + md5).encode()).hexdigest()
+        code, _, _ = self._req(base, "/auth", json.dumps({"login": login, "password": hsh}).encode(), timeout=8)
+        return code == 200
+
+    def call(self, path, data=None, timeout=15):
+        with self.lock:
+            bases = [b for b in (self.base, RCI, "http://127.0.0.1") if b]
+            last = None
+            for b in dict.fromkeys(bases):
+                try:
+                    code, body, _ = self._req(b, path, data, timeout)
+                    if code in (401, 403) and self._auth(b):
+                        code, body, _ = self._req(b, path, data, timeout)
+                except Exception as e:
+                    last = type(e).__name__
+                    continue
+                if code == 200:
+                    self.base = b
+                    return body
+                last = code
+            hint = " (нет пароля роутера в настройках агента)" if last in (401, 403) and not config().get("rpass") else ""
+            raise RuntimeError("RCI %s: HTTP %s%s" % (path, last, hint))
+
+
+R = Rci()
+
+
+def rci_get(path, timeout=15):
+    return json.loads(R.call(path, timeout=timeout).decode("utf-8") or "null")
 
 
 def rci_cli(*commands):
     """Runs CLI commands one by one; returns the first error message or None."""
     err = None
     for c in commands:
-        body = json.dumps([{"parse": c}]).encode()
-        code, out, _ = http(RCI + "/rci/", data=body, headers={"Content-Type": "application/json"}, timeout=15)
-        if code != 200:
-            err = err or "%s: HTTP %s" % (c, code)
+        try:
+            out = R.call("/rci/", json.dumps([{"parse": c}]).encode(), timeout=20)
+        except Exception as e:
+            err = err or "%s: %s" % (c, e)
             continue
         m = re.search(r'"status":\s*"error"[^}]*?"message":\s*"([^"]*)"', out.decode("utf-8", "replace"))
         if m:
             err = err or m.group(1)
     return err
+
+
+def ensure_short_link():
+    """DNS names for the passengers' page on the router's DNS (the port 80 redirect is an iptables hook).
+    A name in your own domain (wifi.example.org) also needs a public A record 10.255.255.1: then it
+    works on phones with Private DNS or a VPN too, which never ask the router."""
+    if not os.path.exists("/opt/etc/ndm/netfilter.d/50-pdm.sh"):
+        return
+    names = config().get("links") or ["wifi.pdm"]
+    errs = [e for e in (rci_cli("ip host %s 10.255.255.1" % n) for n in names) if e]
+    rci_cli("system configuration save")
+    log("короткие ссылки: " + ", ".join("http://" + n for n in names) + ("; ошибка: " + errs[0] if errs else ""))
 
 
 def truthy(v):
@@ -439,8 +510,7 @@ def read_limits():
     if time.time() - limits_cache["t"] < 60:
         return limits_cache["hosts"], limits_cache["unknown"]
     try:
-        code, body, _ = http(RCI + "/rci/show/running-config", timeout=10)
-        cfg_text = body.decode("utf-8", "replace")
+        cfg_text = R.call("/rci/show/running-config", timeout=15).decode("utf-8", "replace")
     except Exception:
         cfg_text = ""
 
@@ -990,6 +1060,7 @@ def main():
     T = Traffic()
     cfg = config()
     log("pdm-agent %s, port %s" % (VERSION, cfg["port"]))
+    threading.Thread(target=lambda: guarded("link", ensure_short_link), daemon=True).start()
     threading.Thread(target=main_loop, daemon=True).start()
     threading.Thread(target=net_loop, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", int(cfg["port"])), Handler)

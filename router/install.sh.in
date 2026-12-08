@@ -118,18 +118,8 @@ RULE="-d 10.255.255.1/32 -p tcp --dport 80 -j REDIRECT --to-ports 8099"
 /opt/sbin/iptables -t nat -C PREROUTING $RULE 2>/dev/null || /opt/sbin/iptables -t nat -I PREROUTING $RULE
 HOOKEOF
   chmod +x /opt/etc/ndm/netfilter.d/50-pdm.sh
-  type=iptables table=nat sh /opt/etc/ndm/netfilter.d/50-pdm.sh && \
-  /opt/bin/python3 - <<'DNSEOF' && LINK=1
-import json, urllib.request
-def cli(c):
-    r = urllib.request.Request("http://127.0.0.1:79/rci/", data=json.dumps([{"parse": c}]).encode(),
-                               headers={"Content-Type": "application/json"})
-    out = urllib.request.urlopen(r, timeout=10).read().decode()
-    if '"error"' in out:
-        raise SystemExit(out)
-cli("ip host wifi.pdm 10.255.255.1")
-cli("system configuration save")
-DNSEOF
+  # the DNS name wifi.pdm is added by the agent itself (it has the router login)
+  type=iptables table=nat sh /opt/etc/ndm/netfilter.d/50-pdm.sh && LINK=1
 fi
 
 TOKEN=$(/opt/bin/python3 -c "import json; print(json.load(open('$DIR/config.json')).get('token',''))")
