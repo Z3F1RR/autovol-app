@@ -164,10 +164,59 @@ class MainActivity : ComponentActivity() {
         Ops.loadQuotas(this)
         Stats.load(this)
         if (getSharedPreferences("pdm", MODE_PRIVATE).getBoolean("auto", true)) MonitorService.start(this)
+        takeSetup(intent)
         setContent {
-            MaterialTheme(colorScheme = Scheme, typography = onestTypography()) { Screen() }
+            MaterialTheme(colorScheme = Scheme, typography = onestTypography()) {
+                Screen()
+                Monitor.pendingSetup.value?.let { SetupDialog(it) }
+            }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeSetup(intent)
+    }
+}
+
+// ---------------------------------------------------------------- setup handed over by the Termux script
+
+private fun MainActivity.takeSetup(intent: Intent?) {
+    val u = intent?.data ?: return
+    if (u.scheme != "pdmstatus" || u.host != "setup") return
+    val m = listOf("token", "login", "pass", "server").mapNotNull { k -> u.getQueryParameter(k)?.takeIf { it.isNotBlank() }?.let { k to it } }.toMap()
+    if (m.isNotEmpty()) Monitor.pendingSetup.value = m
+}
+
+@Composable
+private fun SetupDialog(m: Map<String, String>) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = { Monitor.pendingSetup.value = null },
+        containerColor = C.Raised,
+        title = { Text("Настройки от установщика") },
+        text = {
+            Text(
+                listOfNotNull(
+                    m["token"]?.let { "• ключ агента на роутере" },
+                    m["pass"]?.let { "• вход в роутер (${m["login"] ?: "admin"})" },
+                    m["server"]?.let { "• сервер проверки" },
+                ).joinToString("\n"),
+                color = C.Text2,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                m["token"]?.let { Agent.setToken(ctx, it) }
+                if (m["pass"] != null) Ops.saveRouter(ctx, m["login"] ?: "admin", m["pass"]!!, listOf(Ops.ussd(ctx, 0), Ops.ussd(ctx, 1)))
+                m["server"]?.let { Monitor.setServer(ctx, it) }
+                Monitor.pendingSetup.value = null
+                Monitor.message.value = "Настройки сохранены"
+                MonitorService.start(ctx)
+            }) { Text("Применить") }
+        },
+        dismissButton = { TextButton(onClick = { Monitor.pendingSetup.value = null }) { Text("Отмена", color = C.Text2) } },
+    )
 }
 
 // ---------------------------------------------------------------- screen

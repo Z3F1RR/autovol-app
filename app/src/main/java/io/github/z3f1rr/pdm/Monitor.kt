@@ -91,6 +91,11 @@ object Monitor {
     /** Base URL of the user's check server, e.g. http://1.2.3.4:8093/TOKEN, or "" if not set. */
     fun server(ctx: Context): String = prefs(ctx).getString("server", "")!!
 
+    fun setServer(ctx: Context, server: String) = prefs(ctx).edit().putString("server", normalize(server)).apply()
+
+    /** Settings from the setup script waiting for the user's OK (see MainActivity). */
+    val pendingSetup = mutableStateOf<Map<String, String>?>(null)
+
     fun save(ctx: Context, modems: List<ModemConfig>, interval: Int, server: String) {
         val e = prefs(ctx).edit()
         modems.forEachIndexed { i, m ->
